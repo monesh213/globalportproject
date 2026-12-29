@@ -1,0 +1,44 @@
+/* Motion and controls for Profile and Score. Uses the app's existing navy, blue and indigo only. */
+.input-field:hover { border-color: #334155; }
+.input-field:focus { transform: perspective(600px) translateZ(8px); box-shadow: 0 0 0 3px rgba(99,102,241,.2), 0 10px 24px rgba(99,102,241,.18); }
+.input-field { transition: border-color .2s, box-shadow .25s, transform .25s; font-family: inherit; }
+textarea.input-field { resize: vertical; min-height: 90px; line-height: 1.6; }
+
+.gp-tilt { transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
+.gp-tilt:hover { transform: perspective(1000px) rotateX(1.2deg) translateY(-3px); border-color: #334155 !important; box-shadow: 0 16px 34px rgba(99,102,241,.14); }
+
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; }
+.gp-label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: #94a3b8; }
+.gp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.gp-head h3 { font-weight: 700; margin: 0; }
+.gp-item { border: 1.5px solid #1e293b; border-radius: 14px; padding: 16px; margin-bottom: 12px; background: #030f1e; display: grid; gap: 12px; }
+.gp-btn { padding: 9px 18px; border-radius: 12px; font-size: 13px; font-weight: 600; font-family: inherit; }
+.gp-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
+.gp-remove { justify-self: end; }
+.gp-muted { color: #64748b; font-size: 13px; margin: 0; }
+.gp-error { color: #f87171; font-size: 12px; margin: 6px 0 0; }
+
+.gp-segment { display: inline-flex; padding: 4px; gap: 4px; background: #0f172a; border: 1.5px solid #1e293b; border-radius: 14px; }
+.gp-segment button { border: none; background: none; color: #64748b; font: inherit; font-size: 13px; font-weight: 600; padding: 9px 20px; border-radius: 10px; cursor: pointer; transition: color .2s, transform .2s; }
+.gp-segment button:hover { color: #e2e8f0; transform: translateY(-1px); }
+.gp-segment button[aria-pressed="true"] { background: linear-gradient(135deg,#3b82f6,#6366f1); color: #fff; box-shadow: 0 6px 16px rgba(99,102,241,.3); }
+
+.gp-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #94a3b8; cursor: pointer; background: none; border: none; font-family: inherit; padding: 4px 0; }
+.gp-toggle i { width: 42px; height: 24px; border-radius: 24px; background: #1e293b; padding: 3px; transition: background .25s; }
+.gp-toggle i::after { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: #e2e8f0; transition: transform .25s; }
+.gp-toggle[aria-checked="true"] i { background: #6366f1; }
+.gp-toggle[aria-checked="true"] i::after { transform: translateX(18px); }
+
+.gp-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 20px; background: #1e3a5f; color: #60a5fa; font-size: 12px; font-weight: 600; border: none; cursor: pointer; font-family: inherit; transition: transform .2s, box-shadow .2s; }
+.gp-chip:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(59,130,246,.25); }
+
+.gp-drop { display: block; border: 2px dashed #1e293b; border-radius: 18px; padding: 30px 20px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s, transform .25s; }
+.gp-drop:hover, .gp-drop.over, .gp-drop:focus-within { border-color: #6366f1; background: rgba(99,102,241,.05); transform: translateY(-2px); }
+.gp-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.gp-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 10px; border: 1.5px solid #1e293b; transition: transform .25s; }
+.gp-thumb:hover { transform: scale(1.08); }
+
+.gp-avatar { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid #334155; background: #0f172a; color: #e2e8f0; font: 700 14px inherit; cursor: pointer; display: grid; place-items: center; transition: transform .2s, box-shadow .2s, border-color .2s; }
+.gp-avatar:hover, .gp-avatar.active { transform: translateY(-2px); border-color: #6366f1; box-shadow: 0 6px 18px rgba(99,102,241,.35); }
+
+@media (prefers-reduced-motion: reduce) { .input-field, .gp-tilt, .gp-chip, .gp-drop, .gp-avatar, .gp-thumb { transition: none; transform: none !important; } }

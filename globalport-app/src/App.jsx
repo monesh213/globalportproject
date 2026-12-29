@@ -1,4 +1,11 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { AnimatedCard, Badge, ProgressBar } from './components/shared.jsx';
+import { card } from './lib/cardStyle.js';
+import { ProfilePage } from './components/ProfilePage.jsx';
+import { ResumeScore } from './components/ResumeScore.jsx';
+import { usePersistentState } from './hooks/usePersistentState.js';
+import { EMPTY_PROFILE } from './lib/profile.js';
+import './components/modern.css';
 
 /* ─── Keyframe animations injected once ─── */
 const styleSheet = `
@@ -260,89 +267,6 @@ const styleSheet = `
     .sidebar-backdrop { display: block; position: fixed; inset: 60px 0 0 0; z-index: 89; background: rgba(0,0,0,0.55); }
   }
 `;
-
-/* ─── Helpers ─── */
-const card = {
-  background: '#0f172a',
-  border: '1.5px solid #1e293b',
-  borderRadius: '20px',
-  padding: '24px',
-};
-
-function AnimatedCard({ children, style = {}, delay = 0, className = '' }) {
-  return (
-    <div
-      className={`fade-up card-hover ${className}`}
-      style={{ ...card, ...style, animationDelay: `${delay}ms` }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Badge({ children, color = 'blue' }) {
-  const colors = {
-    blue:   { bg: '#1e3a5f', text: '#60a5fa' },
-    green:  { bg: '#14532d', text: '#4ade80' },
-    purple: { bg: '#2e1065', text: '#a78bfa' },
-    amber:  { bg: '#451a03', text: '#fbbf24' },
-    red:    { bg: '#450a0a', text: '#f87171' },
-    slate:  { bg: '#1e293b', text: '#94a3b8' },
-  };
-  const c = colors[color] || colors.blue;
-  return (
-    <span className="tag" style={{ background: c.bg, color: c.text }}>
-      {children}
-    </span>
-  );
-}
-
-
-
-/* ─── Circular Score Ring ─── */
-function ScoreRing({ score, size = 100, color = '#6366f1' }) {
-  const r = 42, circ = 2 * Math.PI * r;
-  const offset = circ - (score / 100) * circ;
-  return (
-    <svg width={size} height={size} viewBox="0 0 100 100">
-      <circle cx="50" cy="50" r={r} fill="none" stroke="#1e293b" strokeWidth="8" />
-      <circle
-        cx="50" cy="50" r={r} fill="none"
-        stroke={color} strokeWidth="8"
-        strokeDasharray={circ}
-        strokeDashoffset={offset}
-        strokeLinecap="round"
-        transform="rotate(-90 50 50)"
-        className="score-ring"
-        style={{ transition: 'stroke-dashoffset 1.2s cubic-bezier(.4,0,.2,1)' }}
-      />
-      <text x="50" y="54" textAnchor="middle" fill="#e2e8f0" fontSize="18" fontWeight="700">{score}</text>
-    </svg>
-  );
-}
-
-/* ─── Progress Bar ─── */
-function ProgressBar({ label, value, color = '#6366f1', delay = 0 }) {
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-        <span style={{ color: '#94a3b8', fontSize: 13 }}>{label}</span>
-        <span style={{ color: '#e2e8f0', fontSize: 13, fontWeight: 600 }}>{value}%</span>
-      </div>
-      <div style={{ background: '#1e293b', borderRadius: 100, height: 6, overflow: 'hidden' }}>
-        <div
-          className="bar-grow"
-          style={{
-            height: '100%', borderRadius: 100,
-            background: `linear-gradient(90deg, ${color}, ${color}cc)`,
-            width: `${value}%`,
-            animationDelay: `${delay}ms`,
-          }}
-        />
-      </div>
-    </div>
-  );
-}
 
 /* ─── AI CHAT ASSISTANT ─── */
 function AIChatAssistant() {
@@ -611,7 +535,8 @@ export default function GlobalPortV2() {
   const [query, setQuery] = useState('');
   const [plan, setPlan] = useState('Free Plan');
   const [paid, setPaid] = useState(false);
-  const [resume, setResume] = useState('');
+  const [profile, setProfile] = usePersistentState('gp_profile', EMPTY_PROFILE);
+  const uploadName = profile.resume?.name || '';
   const [portfolio, setPortfolio] = useState('');
   const [saved, setSaved] = useState(() => {
     try { return JSON.parse(localStorage.getItem('gp_saved') || '[]'); } catch { return []; }
@@ -660,9 +585,6 @@ export default function GlobalPortV2() {
   ]);
   const [paymentSearch, setPaymentSearch] = useState('');
   const [autoRenew, setAutoRenew] = useState(true);
-  const [uploadName, setUploadName] = useState('');
-  const [dragging, setDragging] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState('');
   const [postedJobs, setPostedJobs] = useState([
     { id: 1, title: 'Frontend Developer', apps: 12 },
     { id: 2, title: 'Java Engineer', apps: 8 },
@@ -688,8 +610,6 @@ export default function GlobalPortV2() {
   const [interviewFilter, setInterviewFilter] = useState('All');
 
   /* ── Resume Analyzer state ── */
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState(null);
 
   /* ── AI Recommendations state ── */
   const [aiLoading, setAiLoading] = useState(false);
@@ -940,34 +860,6 @@ export default function GlobalPortV2() {
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4000);
   };
 
-  /* ── Fake resume analysis ── */
-  const runAnalysis = () => {
-    if (!uploadName && !resume) {
-      pushToast('⚠️', 'No resume', 'Please upload a resume first');
-      return;
-    }
-    setAnalyzing(true);
-    setAnalysisResult(null);
-    setTimeout(() => {
-      setAnalysisResult({
-        atsScore: 84,
-        readability: 78,
-        keywords: 91,
-        formatting: 72,
-        suggestions: [
-          'Add measurable achievements (e.g. "reduced load time by 40%")',
-          'Include LinkedIn and GitHub profile links',
-          'Use more action verbs: "architected", "delivered", "optimized"',
-          'Add a concise professional summary at the top',
-        ],
-        missingKeywords: ['CI/CD', 'Agile', 'REST APIs', 'Docker'],
-        topKeywords: ['React', 'JavaScript', 'Node.js', 'TypeScript'],
-      });
-      setAnalyzing(false);
-      pushToast('🏆', 'Analysis complete', 'Your ATS score is 84 — well done!');
-    }, 2200);
-  };
-
   /* ── AI Recs — match from internal JOBS list ── */
   const fetchAiRecs = () => {
     setAiLoading(true);
@@ -1018,7 +910,6 @@ export default function GlobalPortV2() {
     { id: 'ai-recs', label: '🤖 AI Match' },
     { id: 'dashboard', label: '📊 Dashboard' },
     { id: 'tracker',   label: '🗂️ Tracker' },
-    { id: 'profile', label: '👤 Profile' },
     { id: 'resume-score', label: '📄 Score' },
     { id: 'interviews', label: '📅 Interviews' },
     { id: 'pricing', label: '💳 Pricing' },
@@ -1076,11 +967,14 @@ export default function GlobalPortV2() {
               alt="GlobalPort logo"
               style={{ height: 46, width: 46, objectFit: 'contain' }}
             />
-            <span style={{ fontWeight: 800, fontSize: 17, whiteSpace: 'nowrap', letterSpacing: '-0.5px', color: '#f1f5f9' }}>
+            <span className="gp-brand-name" style={{ fontWeight: 800, fontSize: 17, whiteSpace: 'nowrap', letterSpacing: '-0.5px', color: '#f1f5f9' }}>
               Global<span style={{ color: '#818cf8' }}>Port</span>
             </span>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button type="button" className={`gp-avatar ${page === 'profile' ? 'active' : ''}`} onClick={() => setPage('profile')} aria-label="Your profile" title="Your profile">
+              {profile.name?.trim() ? profile.name.trim()[0].toUpperCase() : '👤'}
+            </button>
             {user ? (
               <button
                 onClick={() => setUser(null)}
@@ -1536,105 +1430,7 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── RESUME SCORE ANALYZER ── */}
-      {page === 'resume-score' && (
-        <section style={{ maxWidth: 900, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 8 }}>📄 Resume Score Analyzer</h2>
-          <p className="fade-up" style={{ color: '#64748b', marginBottom: 32 }}>ATS-powered analysis that tells you exactly how to improve your resume.</p>
-
-          {!analysisResult && !analyzing && (
-            <AnimatedCard>
-              <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-                <div style={{ fontSize: 64, marginBottom: 16 }}>📊</div>
-                <h3 style={{ fontWeight: 700, fontSize: 22, marginBottom: 8 }}>Analyze Your Resume</h3>
-                <p style={{ color: '#64748b', marginBottom: 24, fontSize: 14 }}>
-                  {uploadName ? `Resume loaded: ${uploadName}` : 'Upload your resume on the Profile page first, or click Analyze to demo'}
-                </p>
-                <button onClick={runAnalysis} className="btn-primary" style={{ padding: '14px 36px', borderRadius: 14, fontSize: 15, fontWeight: 600 }}>
-                  🔍 Analyze Resume
-                </button>
-              </div>
-            </AnimatedCard>
-          )}
-
-          {analyzing && (
-            <AnimatedCard style={{ textAlign: 'center', padding: '60px 20px' }}>
-              <div style={{ fontSize: 48, animation: 'spin 1s linear infinite', display: 'inline-block', marginBottom: 20 }}>⚙️</div>
-              <h3 style={{ fontWeight: 700, marginBottom: 8 }}>Analyzing your resume…</h3>
-              <p style={{ color: '#64748b', fontSize: 14 }}>Checking ATS compatibility, keywords, formatting…</p>
-              <div style={{ marginTop: 24 }}>
-                {['Parsing content', 'Checking ATS keywords', 'Scoring formatting', 'Generating suggestions'].map((s, i) => (
-                  <div key={s} className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center', marginBottom: 10, animationDelay: `${i * 350}ms` }}>
-                    <div className="shimmer-bg" style={{ width: 18, height: 18, borderRadius: '50%' }} />
-                    <span style={{ color: '#94a3b8', fontSize: 13 }}>{s}</span>
-                  </div>
-                ))}
-              </div>
-            </AnimatedCard>
-          )}
-
-          {analysisResult && (
-            <div style={{ display: 'grid', gap: 18 }}>
-              {/* Scores row */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 14 }}>
-                {[
-                  { label: 'ATS Score', value: analysisResult.atsScore, color: '#6366f1' },
-                  { label: 'Readability', value: analysisResult.readability, color: '#38bdf8' },
-                  { label: 'Keywords', value: analysisResult.keywords, color: '#4ade80' },
-                  { label: 'Formatting', value: analysisResult.formatting, color: '#f59e0b' },
-                ].map((s, i) => (
-                  <AnimatedCard key={s.label} delay={i * 80} style={{ textAlign: 'center', padding: '20px 14px' }}>
-                    <ScoreRing score={s.value} color={s.color} />
-                    <div style={{ color: '#94a3b8', fontSize: 12, marginTop: 8 }}>{s.label}</div>
-                  </AnimatedCard>
-                ))}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                {/* Skill breakdown */}
-                <AnimatedCard delay={300}>
-                  <h3 style={{ fontWeight: 700, marginBottom: 18, color: '#6366f1' }}>Skill Breakdown</h3>
-                  <ProgressBar label="Technical Skills" value={92} color="#6366f1" delay={0} />
-                  <ProgressBar label="Soft Skills" value={68} color="#a78bfa" delay={100} />
-                  <ProgressBar label="Experience Depth" value={85} color="#38bdf8" delay={200} />
-                  <ProgressBar label="Education" value={75} color="#4ade80" delay={300} />
-                </AnimatedCard>
-
-                {/* Keywords */}
-                <AnimatedCard delay={400}>
-                  <h3 style={{ fontWeight: 700, marginBottom: 14, color: '#4ade80' }}>✅ Top Keywords Found</h3>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-                    {analysisResult.topKeywords.map(k => <Badge key={k} color="green">{k}</Badge>)}
-                  </div>
-                  <h3 style={{ fontWeight: 700, marginBottom: 14, color: '#f87171' }}>⚠️ Missing Keywords</h3>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {analysisResult.missingKeywords.map(k => <Badge key={k} color="red">{k}</Badge>)}
-                  </div>
-                </AnimatedCard>
-              </div>
-
-              {/* Suggestions */}
-              <AnimatedCard delay={500}>
-                <h3 style={{ fontWeight: 700, marginBottom: 16, color: '#f59e0b' }}>💡 AI Suggestions to Improve</h3>
-                {analysisResult.suggestions.map((s, i) => (
-                  <div key={i} className="fade-up" style={{
-                    display: 'flex', gap: 12, alignItems: 'flex-start',
-                    padding: '12px 14px', borderRadius: 12,
-                    background: 'rgba(99,102,241,.06)', marginBottom: 10,
-                    border: '1px solid rgba(99,102,241,.12)',
-                    animationDelay: `${600 + i * 80}ms`,
-                  }}>
-                    <span style={{ color: '#6366f1', fontWeight: 700, fontSize: 14 }}>{i + 1}</span>
-                    <span style={{ color: '#cbd5e1', fontSize: 14, lineHeight: 1.6 }}>{s}</span>
-                  </div>
-                ))}
-                <button onClick={runAnalysis} className="btn-ghost" style={{ marginTop: 12, padding: '10px 20px', borderRadius: 12, fontSize: 13 }}>
-                  🔄 Re-analyze
-                </button>
-              </AnimatedCard>
-            </div>
-          )}
-        </section>
-      )}
+      {page === 'resume-score' && <ResumeScore resume={profile.resume} goToProfile={() => setPage('profile')} />}
 
       {/* ── INTERVIEW SCHEDULER ── */}
       {page === 'interviews' && (
@@ -1941,55 +1737,7 @@ export default function GlobalPortV2() {
       })()}
 
       {/* ── PROFILE ── */}
-      {page === 'profile' && (
-        <section style={{ maxWidth: 860, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>👤 Career Profile</h2>
-          <div style={{ display: 'grid', gap: 18 }}>
-            <AnimatedCard>
-              <div
-                onDragOver={e => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files?.[0]; if (f) { setResume(f.name); setUploadName(f.name); } }}
-                style={{
-                  border: `2px dashed ${dragging ? '#6366f1' : '#1e293b'}`,
-                  borderRadius: 18, padding: '48px 24px', textAlign: 'center',
-                  transition: 'border-color .2s, background .2s',
-                  background: dragging ? 'rgba(99,102,241,.05)' : 'transparent',
-                  cursor: 'pointer',
-                }}
-              >
-                <div style={{ fontSize: 48, marginBottom: 12 }}>📄</div>
-                <h3 style={{ fontWeight: 700, fontSize: 20, marginBottom: 6 }}>Upload Resume</h3>
-                <p style={{ color: '#64748b', marginBottom: 18, fontSize: 14 }}>PDF, DOCX, or TXT — drag & drop or browse</p>
-                <input
-                  type="file"
-                  accept=".pdf,.doc,.docx,.txt"
-                  onChange={e => {
-                    const f = e.target.files?.[0];
-                    if (f) { setResume(f.name); setUploadName(f.name); setPreviewUrl(URL.createObjectURL(f)); pushToast('📄', 'Resume uploaded', f.name); }
-                  }}
-                  style={{ display: 'block', margin: '0 auto 12px', maxWidth: 300 }}
-                />
-                {uploadName && <Badge color="green">✓ {uploadName}</Badge>}
-              </div>
-            </AnimatedCard>
-            
-            {uploadName && (
-              <AnimatedCard delay={200}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <h3 style={{ fontWeight: 700 }}>Resume ready ✅</h3>
-                    <p style={{ color: '#64748b', fontSize: 14, marginTop: 4 }}>Run ATS analysis to get your score</p>
-                  </div>
-                  <button onClick={() => setPage('resume-score')} className="btn-primary" style={{ padding: '11px 22px', borderRadius: 12, fontSize: 13 }}>
-                    Analyze →
-                  </button>
-                </div>
-              </AnimatedCard>
-            )}
-          </div>
-        </section>
-      )}
+      {page === 'profile' && <ProfilePage profile={profile} setProfile={setProfile} pushToast={pushToast} goToScore={() => setPage('resume-score')} />}
 
       {/* ── PRICING ── */}
       {page === 'pricing' && (
