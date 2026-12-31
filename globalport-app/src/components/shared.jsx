@@ -1,8 +1,9 @@
 import { card } from '../lib/cardStyle.js';
 
-export function AnimatedCard({ children, style = {}, delay = 0, className = '' }) {
+export function AnimatedCard({ children, style = {}, delay = 0, className = '', ...rest }) {
   return (
     <div
+      {...rest}
       className={`fade-up card-hover ${className}`}
       style={{ ...card, ...style, animationDelay: `${delay}ms` }}
     >

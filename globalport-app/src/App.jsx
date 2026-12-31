@@ -3,8 +3,17 @@ import { AnimatedCard, Badge, ProgressBar } from './components/shared.jsx';
 import { card } from './lib/cardStyle.js';
 import { ProfilePage } from './components/ProfilePage.jsx';
 import { ResumeScore } from './components/ResumeScore.jsx';
-import { usePersistentState } from './hooks/usePersistentState.js';
-import { EMPTY_PROFILE } from './lib/profile.js';
+import { AuthModal } from './components/AuthModal.jsx';
+import { PricingPage } from './components/PricingPage.jsx';
+import { RecruiterDashboard } from './components/RecruiterDashboard.jsx';
+import { AdminDashboard } from './components/AdminDashboard.jsx';
+import { Suggest } from './components/Suggest.jsx';
+import { useAccount } from './hooks/useAccount.js';
+import { JOB_OPTIONS } from './lib/suggestions.js';
+import { candidateCode } from './lib/status.js';
+import { api } from './lib/api.js';
+import { activePlan } from './lib/plans.js';
+import { askAssistant } from './lib/assistant.js';
 import './components/modern.css';
 
 /* ─── Keyframe animations injected once ─── */
@@ -300,20 +309,10 @@ function AIChatAssistant() {
     setLoading(true);
 
     try {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-20250514',
-          max_tokens: 8096,
-          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
-        }),
-      });
-      const data = await response.json();
-      const reply = data.content?.map(b => b.text || '').join('') || "Sorry, I couldn't get a response. Please try again.";
+      const reply = await askAssistant(newMessages);
       setMessages(prev => [...prev, { role: 'assistant', content: reply }]);
-    } catch {
-      setMessages(prev => [...prev, { role: 'assistant', content: '⚠️ Network error. Please check your connection and try again.' }]);
+    } catch (e) {
+      setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ ${e.message}` }]);
     } finally {
       setLoading(false);
     }
@@ -377,8 +376,8 @@ function AIChatAssistant() {
         <button
           className="ai-fab"
           onClick={() => setOpen(true)}
-          title="Open Claude AI"
-          aria-label="Open Claude AI Assistant"
+          title="Open AI assistant"
+          aria-label="Open AI assistant"
         >
           🤖
         </button>
@@ -386,7 +385,7 @@ function AIChatAssistant() {
 
       {/* ── Chat Panel ── */}
       {open && (
-        <div className={`chat-panel${closing ? ' closing' : ''}`} role="dialog" aria-label="Claude AI Assistant">
+        <div className={`chat-panel${closing ? ' closing' : ''}`} role="dialog" aria-label="AI assistant">
           {/* Subtle background orbs */}
           <div className="orb" style={{ width: 200, height: 200, top: -60, right: -70, background: 'radial-gradient(circle, rgba(99,102,241,0.1) 0%, transparent 70%)', animationDuration: '11s' }} />
           <div className="orb" style={{ width: 140, height: 140, bottom: 100, left: -40, background: 'radial-gradient(circle, rgba(6,182,212,0.08) 0%, transparent 70%)', animationDuration: '8s', animationDelay: '3s' }} />
@@ -396,10 +395,10 @@ function AIChatAssistant() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }}>🤖</span>
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: 15, color: '#e2e8f0', letterSpacing: '-0.3px' }}>Claude AI</div>
+                <div style={{ fontWeight: 700, fontSize: 15, color: '#e2e8f0', letterSpacing: '-0.3px' }}>AI assistant</div>
                 <div style={{ fontSize: 11, color: '#4ade80', display: 'flex', alignItems: 'center', gap: 4, marginTop: 1 }}>
                   <span style={{ width: 5, height: 5, background: '#4ade80', borderRadius: '50%', display: 'inline-block', flexShrink: 0 }} />
-                  Online · Anthropic
+                  Gemini
                 </div>
               </div>
               {/* Clear chat */}
@@ -435,7 +434,7 @@ function AIChatAssistant() {
               <div style={{ textAlign: 'center', padding: '40px 20px', color: '#334155' }}>
                 <div style={{ fontSize: 48, marginBottom: 12 }}>🤖</div>
                 <div style={{ fontWeight: 600, fontSize: 14, color: '#475569', marginBottom: 6 }}>How can I help you?</div>
-                <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>Ask me anything — I'm the full Claude AI with no restrictions.</div>
+                <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>Ask about jobs, resumes or interviews. Don't share personal details.</div>
               </div>
             )}
 
@@ -497,7 +496,7 @@ function AIChatAssistant() {
               <textarea
                 ref={textareaRef}
                 className="chat-input-field"
-                placeholder="Message Claude…"
+                placeholder="Message the assistant…"
                 value={input}
                 onChange={handleInput}
                 onKeyDown={handleKeyDown}
@@ -518,7 +517,7 @@ function AIChatAssistant() {
               </button>
             </div>
             <div style={{ textAlign: 'center', fontSize: 10, color: '#1e293b', marginTop: 6 }}>
-              Shift+Enter for new line · Powered by Anthropic Claude
+              Shift+Enter for new line · Powered by Gemini
             </div>
           </div>
         </div>
@@ -530,23 +529,13 @@ function AIChatAssistant() {
 /* ─── MAIN APP ─── */
 export default function GlobalPortV2() {
   const [page, setPage] = useState('home');
-  const [user, setUser] = useState(null);
   const [showLogin, setShowLogin] = useState(false);
   const [query, setQuery] = useState('');
-  const [plan, setPlan] = useState('Free Plan');
-  const [paid, setPaid] = useState(false);
-  const [profile, setProfile] = usePersistentState('gp_profile', EMPTY_PROFILE);
-  const uploadName = profile.resume?.name || '';
   const [portfolio, setPortfolio] = useState('');
   const [saved, setSaved] = useState(() => {
     try { return JSON.parse(localStorage.getItem('gp_saved') || '[]'); } catch { return []; }
   });
-  const [applied, setApplied] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('gp_applied') || '[]'); } catch { return []; }
-  });
-
   useEffect(() => { try { localStorage.setItem('gp_saved', JSON.stringify(saved)); } catch {} }, [saved]);
-  useEffect(() => { try { localStorage.setItem('gp_applied', JSON.stringify(applied)); } catch {} }, [applied]);
 
   /* ── Application Tracker (Kanban) ── */
   const KANBAN_COLS = [
@@ -565,47 +554,32 @@ export default function GlobalPortV2() {
     try { localStorage.setItem('gp_stages', JSON.stringify(cardStages)); } catch {}
   }, [cardStages]);
 
-  const getStage = (jobId) => cardStages[jobId] || 'applied';
+  const { user, setUser, profile, setProfile, posted, applications, announcement, refresh, apply, withdraw, logout } = useAccount();
+  const applied = applications.map(a => a.jobId);
+  const uploadName = profile.resume?.name || '';
+  const plan = activePlan(user?.sub).name;
+  const role = user?.role || 'guest';
+  useEffect(() => { refresh(); }, [page, refresh]);
+
+  const isPosted = (jobId) => typeof jobId === 'string';
+  const getStage = (jobId) => (isPosted(jobId) ? applications.find(a => a.jobId === jobId)?.status : cardStages[jobId]) || 'applied';
 
   const moveCard = (jobId, toCol) => {
+    if (isPosted(jobId)) return; // only the recruiter moves these
     setCardStages(prev => ({ ...prev, [jobId]: toCol }));
   };
 
   const removeFromTracker = (jobId) => {
-    setApplied(prev => prev.filter(id => id !== jobId));
+    withdraw(jobId).catch(e => pushToast('⚠️', 'Not removed', e.message));
     setCardStages(prev => { const next = { ...prev }; delete next[jobId]; return next; });
   };
   const [addons, setAddons] = useState([]);
   const [following, setFollowing] = useState([]);
   const [coupon, setCoupon] = useState('');
-  const [billing] = useState([
-    { id: 1, item: 'Pro Plan', amount: '₹499', date: '2026-04-25', status: 'Paid' },
-    { id: 2, item: 'Pro Annual Plan', amount: '₹3999', date: '2026-03-10', status: 'Paid' },
-    { id: 3, item: 'Recruiter Annual Plan', amount: '₹8999', date: '2026-02-18', status: 'Paid' },
-  ]);
-  const [paymentSearch, setPaymentSearch] = useState('');
-  const [autoRenew, setAutoRenew] = useState(true);
-  const [postedJobs, setPostedJobs] = useState([
-    { id: 1, title: 'Frontend Developer', apps: 12 },
-    { id: 2, title: 'Java Engineer', apps: 8 },
-  ]);
-  const [candidates] = useState([
-    { name: 'Rahul', score: 92 },
-    { name: 'Aisha', score: 88 },
-    { name: 'David', score: 84 },
-  ]);
-  const [users] = useState(10452);
-  const [revenue] = useState('₹8.4L');
-  const [pendingRecruiters] = useState(['TechNova Pvt Ltd', 'BlueHire Agency']);
-
   const [toasts, setToasts] = useState([]);
 
   /* ── Interview Scheduler state ── */
-  const [interviews, setInterviews] = useState([
-    { id: 1, company: 'SkyLabs', role: 'React Engineer', date: '2026-05-02', time: '10:00', type: 'Video', status: 'Confirmed' },
-    { id: 2, company: 'Orbit', role: 'Cloud Architect', date: '2026-05-05', time: '14:30', type: 'Phone', status: 'Pending' },
-    { id: 3, company: 'NovaTech', role: 'Sr Java Dev', date: '2026-05-08', time: '11:00', type: 'Onsite', status: 'Confirmed' },
-  ]);
+  const [ownInterviews, setInterviews] = useState([]);
   const [newInterview, setNewInterview] = useState({ company: '', role: '', date: '', time: '', type: 'Video' });
   const [interviewFilter, setInterviewFilter] = useState('All');
 
@@ -638,7 +612,7 @@ export default function GlobalPortV2() {
 
   const SECTORS = ['All','IT','Medical','Chemical','Aerospace','Finance','Marketing','Banking','Engineering','Labour','BPO','Admin','Hospitality','Education','HR','Logistics'];
 
-  const JOBS = [
+  const BUILT_IN = [
     { id:1,  title:'Senior Java Developer',        company:'NovaTech Solutions',     companyAbout:'NovaTech is a leading software firm in Frankfurt specializing in enterprise banking apps with 2,000+ employees across Europe.',              state:'Bavaria',                country:'Germany',      salary:'€75,000–€90,000',       visa:true,  sector:'IT',          type:'Full-time', tags:['Java','Spring Boot','AWS'],             roles:['Design microservices','Lead code reviews','CI/CD pipelines','Mentor junior devs'],             desc:'We are looking for a Senior Java Developer to join our Frankfurt engineering team building high-performance microservices for Europe\'s top banking clients.' },
     { id:2,  title:'React Frontend Engineer',      company:'SkyLabs Inc.',            companyAbout:'SkyLabs is a Toronto-based SaaS startup building next-gen HR platforms used by 500+ companies globally.',                                  state:'Ontario',                country:'Canada',       salary:'CAD 95,000–115,000',    visa:true,  sector:'IT',          type:'Full-time', tags:['React','TypeScript','Node.js'],         roles:['Build UI components','Optimize performance','Collaborate with designers','API integration'],     desc:'Join SkyLabs to craft beautiful high-performance UIs for our HR SaaS platform used by companies worldwide.' },
     { id:3,  title:'Cloud Architect',              company:'Orbit Systems',           companyAbout:'Orbit Systems is a Dubai-headquartered cloud consultancy serving government and enterprise clients across the GCC region.',                 state:'Dubai',                  country:'UAE',          salary:'AED 18,000–24,000/mo',  visa:true,  sector:'IT',          type:'Full-time', tags:['AWS','Terraform','Docker','K8s'],        roles:['Design cloud infra','Cost optimization','Security compliance','Team leadership'],                  desc:'Orbit is hiring a Cloud Architect to lead end-to-end cloud transformation projects for GCC enterprise and government clients.' },
@@ -805,6 +779,26 @@ export default function GlobalPortV2() {
     { id:149, title:'Solar Project Engineer',         company:'Adani Green Energy',      companyAbout:'Adani Green Energy is one of the world\'s largest renewable energy companies with 25 GW+ of solar and wind projects across India.',      state:'Gujarat',                country:'India',        salary:'₹8–16 LPA',             visa:false, sector:'Engineering', type:'Full-time', tags:['Solar PV','SCADA','Grid Compliance','ETAP'], roles:['Project commissioning','Grid integration','Performance monitoring','O&M planning'],     desc:'Adani Green Energy Ahmedabad is hiring Solar Project Engineers for its utility-scale solar farm portfolio across Rajasthan and Gujarat.' },
     { id:150, title:'Production Engineer – Auto',     company:'Maruti Suzuki',           companyAbout:'Maruti Suzuki is India\'s largest car manufacturer with 50% domestic market share and annual production of 2 million+ vehicles.',        state:'Haryana',                country:'India',        salary:'₹7–14 LPA',             visa:false, sector:'Engineering', type:'Full-time', tags:['Lean Manufacturing','Kaizen','Automotive Ops','SAP PP'], roles:['Production planning','Line balancing','Quality improvement','OEE tracking'],          desc:'Maruti Suzuki Manesar is hiring Production Engineers for its car assembly plant and component manufacturing lines.' },
   ];
+  // The sample listings are for the demo only. With a real backend, show only what recruiters posted.
+  const JOBS = api.demo ? [...posted, ...BUILT_IN] : posted;
+
+  // Interviews set by recruiters, followed by the ones the candidate added.
+  const interviews = [
+    ...applications.filter(a => a.interview && a.status === 'interview').map(a => {
+      const job = JOBS.find(j => j.id === a.jobId);
+      return { ...a.interview, id: `r-${a.id}`, company: job?.company || 'Company', role: job?.title || 'Role', status: a.interview.confirmed ? 'Confirmed' : 'Pending', recruiter: true };
+    }),
+    ...ownInterviews,
+  ];
+
+  const applyTo = async (job) => {
+    if (!user) { setShowLogin(true); return pushToast('🔒', 'Sign in to apply', 'Create a candidate account first'); }
+    if (role !== 'candidate') return pushToast('⚠️', 'Not available', 'Only candidate accounts can apply');
+    if (applied.includes(job.id)) return;
+    if (isPosted(job.id) && !profile.resume) { setSelectedJob(null); setPage('profile'); return pushToast('📄', 'Upload your resume first', 'The recruiter needs it'); }
+    try { await apply(job.id); pushToast('✅', 'Applied!', `Application sent to ${job.company}`); }
+    catch (e) { pushToast('⚠️', 'Not sent', e.message); }
+  };
 
   // Salary band helper — rough USD-equivalent bucketing for display filter
   const salaryBands = ['All', 'Entry (< ₹8L / €40K)', 'Mid (₹8–20L / €40–70K)', 'Senior (₹20–40L / €70–100K)', 'Lead (> ₹40L / €100K+)'];
@@ -847,7 +841,7 @@ export default function GlobalPortV2() {
     if (jobSort === 'visa-first') results = [...results].sort((a, b) => (b.visa ? 1 : 0) - (a.visa ? 1 : 0));
     if (jobSort === 'saved-first') results = [...results].sort((a, b) => (saved.includes(b.id) ? 1 : 0) - (saved.includes(a.id) ? 1 : 0));
     return results;
-  }, [jobFilters, jobSort, saved]);
+  }, [jobFilters, jobSort, saved, posted]);
 
   const totalPages   = Math.max(1, Math.ceil(filtered.length / JOBS_PER_PAGE));
   const safeJobPage  = Math.min(jobPage, totalPages);
@@ -904,6 +898,13 @@ export default function GlobalPortV2() {
   const isSmallScreen = () => window.matchMedia('(max-width: 900px)').matches;
   const [sidebarOpen, setSidebarOpen] = useState(() => !isSmallScreen());
 
+  const PAGES = {
+    guest: ['home', 'jobs', 'ai-recs', 'resume-score', 'pricing', 'network'],
+    candidate: ['home', 'jobs', 'ai-recs', 'dashboard', 'tracker', 'resume-score', 'interviews', 'pricing', 'addons', 'network'],
+    recruiter: ['home', 'recruiter', 'jobs', 'pricing', 'network'],
+    admin: ['home', 'admin', 'jobs'],
+  };
+  const allowed = role === 'admin' ? PAGES.admin : [...PAGES[role], 'profile'];
   const nav = [
     { id: 'home', label: '🏠 Home' },
     { id: 'jobs', label: '💼 Jobs' },
@@ -917,7 +918,7 @@ export default function GlobalPortV2() {
     { id: 'network', label: '🌐 Network' },
     { id: 'recruiter', label: '🏢 Recruiter' },
     { id: 'admin', label: '🛡 Admin' },
-  ];
+  ].filter(n => PAGES[role].includes(n.id));
 
   return (
     <div style={{ minHeight: '100vh', background: '#020817', color: '#e2e8f0', fontFamily: "'Inter','Segoe UI',sans-serif" }}>
@@ -972,15 +973,15 @@ export default function GlobalPortV2() {
             </span>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button type="button" className={`gp-avatar ${page === 'profile' ? 'active' : ''}`} onClick={() => setPage('profile')} aria-label="Your profile" title="Your profile">
+            {role !== 'admin' && <button type="button" className={`gp-avatar ${page === 'profile' ? 'active' : ''}`} onClick={() => setPage('profile')} aria-label="Your profile" title="Your profile">
               {profile.name?.trim() ? profile.name.trim()[0].toUpperCase() : '👤'}
-            </button>
+            </button>}
             {user ? (
               <button
-                onClick={() => setUser(null)}
+                onClick={() => { logout(); setPage('home'); pushToast('👋', 'Signed out', ''); }}
                 style={{ background: '#1e293b', border: '1.5px solid #334155', borderRadius: 20, padding: '6px 14px', cursor: 'pointer', color: '#e2e8f0', fontSize: 13 }}
               >
-                👤 {user.name}
+                {user.name.split(' ')[0]} · Logout
               </button>
             ) : (
               <button onClick={() => setShowLogin(true)} className="btn-primary" style={{ borderRadius: 12, padding: '7px 16px', fontSize: 13 }}>
@@ -1007,6 +1008,7 @@ export default function GlobalPortV2() {
       </nav>
 
       <main className={`main-content ${sidebarOpen ? 'shifted' : ''}`}>
+      {announcement && <div style={{ margin: '14px 24px 0' }} className="gp-row"><span>📣 {announcement}</span></div>}
 
       {/* ══════════════════ PAGES ══════════════════ */}
 
@@ -1078,11 +1080,17 @@ export default function GlobalPortV2() {
             </div>
 
             {/* Location & Salary */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 24 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 14, marginBottom: 24 }}>
               {[
                 { icon: '📍', label: 'Location', value: `${selectedJob.state}, ${selectedJob.country}` },
                 { icon: '💰', label: 'Salary', value: selectedJob.salary },
                 { icon: '✈️', label: 'Visa Sponsorship', value: selectedJob.visa ? 'Yes — Provided' : 'Not Available' },
+                ...(selectedJob.exp ? [
+                  { icon: '🧭', label: 'Experience', value: selectedJob.exp },
+                  { icon: '🎓', label: 'Education', value: selectedJob.education || 'Any' },
+                  { icon: '🏢', label: 'Work mode', value: `${selectedJob.mode || 'On-site'} • ${selectedJob.openings || 1} opening(s)` },
+                  ...(selectedJob.deadline ? [{ icon: '📅', label: 'Apply by', value: selectedJob.deadline }] : []),
+                ] : []),
               ].map(s => (
                 <div key={s.label} style={{ background: '#020817', borderRadius: 14, padding: '14px 16px' }}>
                   <div style={{ fontSize: 18, marginBottom: 4 }}>{s.icon}</div>
@@ -1094,7 +1102,7 @@ export default function GlobalPortV2() {
 
             {/* Job Description */}
             <div style={{ marginBottom: 22 }}>
-              <h3 style={{ fontWeight: 700, fontSize: 16, marginBottom: 10, color: '#6366f1' }}>About the Role</h3>
+              <h3 style={{ fontWeight: 700, fontSize: 16, marginBottom: 10, color: '#6366f1' }}>Job Description</h3>
               <p style={{ color: '#94a3b8', lineHeight: 1.8, fontSize: 14 }}>{selectedJob.desc}</p>
             </div>
 
@@ -1133,11 +1141,7 @@ export default function GlobalPortV2() {
                 {saved.includes(selectedJob.id) ? '💾 Saved' : '🔖 Save Job'}
               </button>
               <button
-                onClick={() => {
-                  setApplied(prev => prev.includes(selectedJob.id) ? prev : [...prev, selectedJob.id]);
-                  if (!applied.includes(selectedJob.id)) pushToast('✅', 'Applied!', `Application sent to ${selectedJob.company}`);
-                  setSelectedJob(null);
-                }}
+                onClick={() => applyTo(selectedJob)}
                 className="btn-primary"
                 style={{ padding: '13px 0', borderRadius: 14, fontSize: 14, fontWeight: 600 }}
               >
@@ -1149,13 +1153,13 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── JOBS ── */}
-      {page === 'jobs' && (
+      {page === 'jobs' && allowed.includes(page) && (
         <section style={{ maxWidth: 1300, margin: '0 auto', padding: '40px 24px' }}>
           {/* Header row */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
             <div>
               <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 4 }}>Browse Jobs</h2>
-              <p style={{ color: '#64748b', fontSize: 14 }}>🌍 150+ international opportunities for Indian professionals</p>
+              <p style={{ color: '#64748b', fontSize: 14 }}>🌍 {JOBS.length} jobs in India and abroad</p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ color: '#475569', fontSize: 13 }}>{filtered.length} results</span>
@@ -1184,11 +1188,11 @@ export default function GlobalPortV2() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))', gap: 12 }}>
               <div>
                 <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 5, letterSpacing: 1 }}>JOB TITLE</label>
-                <input value={jobFilters.title} onChange={e => setJobFilters(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Nurse, Java Dev…" className="input-field" style={{ fontSize: 13 }} />
+                <Suggest value={jobFilters.title} onChange={v => setJobFilters(f => ({ ...f, title: v }))} options={[...new Set([...JOBS.map(j => j.title), ...JOB_OPTIONS])]} placeholder="e.g. Nurse, Java Dev…" aria-label="Job title" />
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 5, letterSpacing: 1 }}>COMPANY</label>
-                <input value={jobFilters.company} onChange={e => setJobFilters(f => ({ ...f, company: e.target.value }))} placeholder="e.g. Google, NHS…" className="input-field" style={{ fontSize: 13 }} />
+                <Suggest value={jobFilters.company} onChange={v => setJobFilters(f => ({ ...f, company: v }))} options={[...new Set(JOBS.map(j => j.company))]} placeholder="e.g. Google, NHS…" aria-label="Company" />
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#64748b', display: 'block', marginBottom: 5, letterSpacing: 1 }}>COUNTRY / STATE</label>
@@ -1256,7 +1260,7 @@ export default function GlobalPortV2() {
                     {saved.includes(j.id) ? '💾 Saved' : '🔖 Save'}
                   </button>
                   <button
-                    onClick={e => { e.stopPropagation(); setApplied(prev => prev.includes(j.id) ? prev : [...prev, j.id]); if (!applied.includes(j.id)) pushToast('✅', 'Applied!', `Sent to ${j.company}`); }}
+                    onClick={e => { e.stopPropagation(); applyTo(j); }}
                     className="btn-primary"
                     style={{ padding: '9px 0', borderRadius: 10, fontSize: 12 }}
                   >
@@ -1327,7 +1331,7 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── AI RECOMMENDATIONS ── */}
-      {page === 'ai-recs' && (
+      {page === 'ai-recs' && allowed.includes(page) && (
         <section style={{ maxWidth: 1100, margin: '0 auto', padding: '40px 24px' }}>
           <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 8 }}>🤖 AI Job Recommendations</h2>
           <p className="fade-up" style={{ color: '#64748b', marginBottom: 28 }}>Tell us your preferences — AI will match you from our live job listings only. No external jobs.</p>
@@ -1403,11 +1407,7 @@ export default function GlobalPortV2() {
                       {j.tags.slice(0, 3).map(t => <Badge key={t} color="purple">{t}</Badge>)}
                     </div>
                     <button
-                      onClick={e => {
-                        e.stopPropagation();
-                        setApplied(prev => prev.includes(j.id) ? prev : [...prev, j.id]);
-                        if (!applied.includes(j.id)) pushToast('🎯', 'Applied via AI Match!', `Sent to ${j.company}`);
-                      }}
+                      onClick={() => applyTo(j)}
                       className="btn-primary"
                       style={{ width: '100%', padding: '10px 0', borderRadius: 12, fontSize: 13 }}
                     >
@@ -1430,10 +1430,10 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── RESUME SCORE ANALYZER ── */}
-      {page === 'resume-score' && <ResumeScore resume={profile.resume} goToProfile={() => setPage('profile')} />}
+      {page === 'resume-score' && allowed.includes(page) && <ResumeScore resume={profile.resume} goToProfile={() => setPage('profile')} />}
 
       {/* ── INTERVIEW SCHEDULER ── */}
-      {page === 'interviews' && (
+      {page === 'interviews' && allowed.includes(page) && (
         <section style={{ maxWidth: 1000, margin: '0 auto', padding: '40px 24px' }}>
           <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 8 }}>📅 Interview Scheduler</h2>
           <p className="fade-up" style={{ color: '#64748b', marginBottom: 28 }}>Track every interview in one place. Never miss a callback.</p>
@@ -1493,13 +1493,15 @@ export default function GlobalPortV2() {
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <Badge color={typeColor}>{iv.type}</Badge>
                         <Badge color={statusColor}>{iv.status}</Badge>
+                        {iv.recruiter && <Badge color="slate">Set by recruiter</Badge>}
                       </div>
+                      {iv.recruiter && <p className="gp-muted" style={{ marginTop: 8 }}>{profile.name || user.name} • ID {candidateCode(user.id)}{iv.link ? ` • ${iv.link}` : ''}</p>}
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       <div style={{ fontWeight: 700, color: '#e2e8f0', fontSize: 15 }}>{iv.date}</div>
                       <div style={{ color: '#64748b', fontSize: 13, marginTop: 2 }}>{iv.time}</div>
                     </div>
-                    <button
+                    {!iv.recruiter && <button
                       onClick={() => {
                         setInterviews(prev => prev.filter(x => x.id !== iv.id));
                         pushToast('🗑️', 'Interview removed', `${iv.company} removed from schedule`);
@@ -1509,7 +1511,7 @@ export default function GlobalPortV2() {
                       onMouseOut={e => e.target.style.color = '#475569'}
                     >
                       ×
-                    </button>
+                    </button>}
                   </AnimatedCard>
                 );
               })}
@@ -1524,7 +1526,7 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── DASHBOARD ── */}
-      {page === 'dashboard' && (
+      {page === 'dashboard' && allowed.includes(page) && (
         <section style={{ maxWidth: 1100, margin: '0 auto', padding: '40px 24px' }}>
           <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>📊 Dashboard</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 16, marginBottom: 24 }}>
@@ -1574,9 +1576,10 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── APPLICATION TRACKER ── */}
-      {page === 'tracker' && (() => {
+      {page === 'tracker' && allowed.includes(page) && (() => {
         const appliedJobs = JOBS.filter(j => applied.includes(j.id));
-        const colCounts   = KANBAN_COLS.map(c => ({ ...c, count: appliedJobs.filter(j => getStage(j.id) === c.id).length }));
+        const cols = appliedJobs.some(j => getStage(j.id) === 'rejected') ? [...KANBAN_COLS, { id: 'rejected', label: 'Not selected', emoji: '🚫', color: '#f87171', bg: 'rgba(248,113,113,0.08)' }] : KANBAN_COLS;
+        const colCounts   = cols.map(c => ({ ...c, count: appliedJobs.filter(j => getStage(j.id) === c.id).length }));
 
         return (
           <section style={{ maxWidth: 1400, margin: '0 auto', padding: '40px 24px' }}>
@@ -1628,7 +1631,7 @@ export default function GlobalPortV2() {
                 className="kanban-board"
                 onDragOver={e => e.preventDefault()}
               >
-                {KANBAN_COLS.map(col => {
+                {cols.map(col => {
                   const colJobs = appliedJobs.filter(j => getStage(j.id) === col.id);
                   const isOver  = dragOverCol === col.id;
                   return (
@@ -1674,7 +1677,7 @@ export default function GlobalPortV2() {
                         <div
                           key={job.id}
                           className={`kanban-card card-drop${draggedCard === job.id ? ' dragging' : ''}`}
-                          draggable
+                          draggable={!isPosted(job.id)}
                           onDragStart={() => setDraggedCard(job.id)}
                           onDragEnd={() => { setDraggedCard(null); setDragOverCol(null); }}
                         >
@@ -1705,7 +1708,13 @@ export default function GlobalPortV2() {
                           </div>
 
                           {/* Stage mover dropdown */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          {isPosted(job.id) ? <p style={{ fontSize: 11, color: '#64748b' }}>{(() => {
+                            const mine = applications.find(a => a.jobId === job.id);
+                            if (mine?.status === 'interview' && mine.interview) return `📅 ${mine.interview.date} at ${mine.interview.time} • ${mine.interview.type}`;
+                            if (mine?.status === 'shortlisted' && mine.auto) return '⭐ Shortlisted automatically by match score';
+                            return '🏢 Status is set by the recruiter';
+                          })()}</p> : (
+<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                             <span style={{ fontSize: 10, color: '#334155', letterSpacing: '.05em' }}>MOVE TO</span>
                             <select
                               className="stage-select"
@@ -1718,6 +1727,7 @@ export default function GlobalPortV2() {
                               ))}
                             </select>
                           </div>
+)}
                         </div>
                       ))}
                     </div>
@@ -1737,93 +1747,13 @@ export default function GlobalPortV2() {
       })()}
 
       {/* ── PROFILE ── */}
-      {page === 'profile' && <ProfilePage profile={profile} setProfile={setProfile} pushToast={pushToast} goToScore={() => setPage('resume-score')} />}
+      {page === 'profile' && allowed.includes(page) && <ProfilePage profile={profile} setProfile={setProfile} user={user} onUser={setUser} pushToast={pushToast} goToScore={() => setPage('resume-score')} />}
 
-      {/* ── PRICING ── */}
-      {page === 'pricing' && (
-        <section style={{ maxWidth: 1100, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 8, textAlign: 'center' }}>Choose Your Plan</h2>
-          <p className="fade-up" style={{ color: '#64748b', textAlign: 'center', marginBottom: 40 }}>Upgrade to unlock AI matching, resume scoring, and more</p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 20 }}>
-            {[
-              { id: 'Free Plan', label: 'Free', price: '₹0', sub: 'For starters', color: '#4ade80', emoji: '🟢', features: ['10 Job Applies / Week', 'Basic AI Matching', 'Save 5 Jobs', 'Dashboard Access'], delay: 0 },
-              { id: 'Pro Plan', label: 'Pro', price: '₹499/mo', sub: 'Most Popular', color: '#6366f1', emoji: '🔵', features: ['Unlimited Applies', 'Premium AI Matching', 'Resume Score Analyzer', 'ATS Resume Score', 'Interview Scheduler', 'Priority Alerts'], delay: 100, featured: true },
-              { id: 'Recruiter Plan', label: 'Recruiter', price: '₹999/mo', sub: 'For companies', color: '#a78bfa', emoji: '🟣', features: ['Unlimited Job Posts', 'AI Shortlisting', 'Candidate Search', 'Analytics Dashboard', 'Company Branding Page'], delay: 200 },
-            ].map(p => (
-              <div key={p.id} className="fade-up card-hover" style={{
-                ...card,
-                border: plan === p.id ? `2px solid ${p.color}` : p.featured ? '1.5px solid #334155' : '1.5px solid #1e293b',
-                position: 'relative', overflow: 'hidden',
-                animationDelay: `${p.delay}ms`,
-                transform: p.featured ? 'scale(1.03)' : 'scale(1)',
-              }}>
-                {p.featured && (
-                  <div style={{
-                    position: 'absolute', top: 16, right: 16,
-                    background: 'linear-gradient(135deg,#6366f1,#a78bfa)',
-                    color: '#fff', fontSize: 10, fontWeight: 700, padding: '4px 10px', borderRadius: 20,
-                  }}>POPULAR</div>
-                )}
-                <div style={{ fontSize: 28, marginBottom: 8 }}>{p.emoji}</div>
-                <h3 style={{ fontWeight: 800, fontSize: 22, marginBottom: 4 }}>{p.label}</h3>
-                <p style={{ color: '#64748b', fontSize: 13, marginBottom: 12 }}>{p.sub}</p>
-                <div style={{ fontSize: 28, fontWeight: 800, color: p.color, marginBottom: 20 }}>{p.price}</div>
-                <ul style={{ listStyle: 'none', padding: 0, marginBottom: 24 }}>
-                  {p.features.map(f => (
-                    <li key={f} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, fontSize: 13, color: '#94a3b8' }}>
-                      <span style={{ color: p.color }}>✓</span> {f}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  onClick={() => { setPlan(p.id); if (p.id !== 'Free Plan') setPage('payment'); }}
-                  className="btn-primary"
-                  style={{ width: '100%', padding: '12px 0', borderRadius: 12, fontSize: 14, fontWeight: 600, background: plan === p.id ? `linear-gradient(135deg,${p.color},${p.color}aa)` : undefined }}
-                >
-                  {plan === p.id ? '✓ Active Plan' : 'Activate'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ── PAYMENT ── */}
-      {page === 'payment' && (
-        <section style={{ maxWidth: 900, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>💳 Secure Checkout</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-            <AnimatedCard>
-              <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Payment Details</h3>
-              <p style={{ color: '#64748b', marginBottom: 16, fontSize: 14 }}>Selected: <span style={{ color: '#6366f1', fontWeight: 600 }}>{plan}</span></p>
-              <input value={coupon} onChange={e => setCoupon(e.target.value)} placeholder="Coupon Code" className="input-field" style={{ marginBottom: 12 }} />
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, cursor: 'pointer', fontSize: 14, color: '#94a3b8' }}>
-                <input type="checkbox" checked={autoRenew} onChange={() => setAutoRenew(!autoRenew)} /> Auto Renewal
-              </label>
-              <button
-                onClick={() => { setPaid(true); pushToast('🎉', 'Payment successful!', `${plan} is now active`); }}
-                className="btn-primary"
-                style={{ width: '100%', padding: '14px 0', borderRadius: 14, fontSize: 15, fontWeight: 700 }}
-              >
-                {paid ? '✅ Payment Successful' : '🔐 Pay Now'}
-              </button>
-            </AnimatedCard>
-            <AnimatedCard delay={120}>
-              <h3 style={{ fontWeight: 700, marginBottom: 14 }}>Payment History</h3>
-              <input value={paymentSearch} onChange={e => setPaymentSearch(e.target.value)} placeholder="Search payments…" className="input-field" style={{ marginBottom: 14, fontSize: 13 }} />
-              {billing.filter(b => `${b.item} ${b.date}`.toLowerCase().includes(paymentSearch.toLowerCase())).map(b => (
-                <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 10, background: '#030f1e', marginBottom: 8, fontSize: 13 }}>
-                  <span style={{ color: '#94a3b8' }}>{b.item} • {b.date}</span>
-                  <span style={{ color: '#4ade80', fontWeight: 600 }}>{b.amount}</span>
-                </div>
-              ))}
-            </AnimatedCard>
-          </div>
-        </section>
-      )}
+      {/* ── PRICING + CHECKOUT ── */}
+      {page === 'pricing' && <PricingPage user={user} onLogin={() => setShowLogin(true)} onPaid={(u, p) => { setUser(u); pushToast('🎉', 'Payment successful!', `${p.label} plan is now active`); }} />}
 
       {/* ── ADD-ONS ── */}
-      {page === 'addons' && (
+      {page === 'addons' && allowed.includes(page) && (
         <section style={{ maxWidth: 1000, margin: '0 auto', padding: '40px 24px' }}>
           <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>⚡ Add-ons</h2>
           {plan === 'Free Plan' ? (
@@ -1857,7 +1787,7 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── NETWORK ── */}
-      {page === 'network' && (
+      {page === 'network' && allowed.includes(page) && (
         <section style={{ maxWidth: 1000, margin: '0 auto', padding: '40px 24px' }}>
           <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>🌐 Network</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 16 }}>
@@ -1881,89 +1811,18 @@ export default function GlobalPortV2() {
       )}
 
       {/* ── RECRUITER ── */}
-      {page === 'recruiter' && (
-        <section style={{ maxWidth: 1100, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>🏢 Recruiter Portal</h2>
-          {plan !== 'Recruiter Plan' ? (
-            <AnimatedCard style={{ textAlign: 'center', padding: 60, border: '1.5px solid #4a1b8c' }}>
-              <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>
-              <h3 style={{ fontWeight: 700, fontSize: 24, marginBottom: 8 }}>Recruiter Portal Locked</h3>
-              <p style={{ color: '#64748b', marginBottom: 24 }}>Upgrade to Recruiter Plan to access hiring tools</p>
-              <button onClick={() => setPage('pricing')} className="btn-primary" style={{ padding: '12px 28px', borderRadius: 14, background: 'linear-gradient(135deg,#7c3aed,#a78bfa)' }}>Upgrade to Recruiter →</button>
-            </AnimatedCard>
-          ) : (
-            <div style={{ display: 'grid', gap: 20 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 14 }}>
-                {[{ v: postedJobs.length, l: 'Active Jobs', c: '#6366f1' }, { v: 20, l: 'Applicants', c: '#38bdf8' }, { v: 3, l: 'AI Shortlisted', c: '#4ade80' }, { v: '1.2K', l: 'Brand Views', c: '#f59e0b' }].map((s, i) => (
-                  <AnimatedCard key={s.l} delay={i * 70} style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: 26, fontWeight: 800, color: s.c }}>{s.v}</div>
-                    <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>{s.l}</div>
-                  </AnimatedCard>
-                ))}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
-                <AnimatedCard delay={280}>
-                  <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Post New Job</h3>
-                  <input placeholder="Job Title" className="input-field" style={{ marginBottom: 10 }} />
-                  <input placeholder="Location" className="input-field" style={{ marginBottom: 14 }} />
-                  <button
-                    onClick={() => { setPostedJobs(prev => [...prev, { id: Date.now(), title: 'New Position', apps: 0 }]); pushToast('🏢', 'Job posted!', 'Your listing is now live'); }}
-                    className="btn-primary" style={{ width: '100%', padding: '12px 0', borderRadius: 12 }}
-                  >Post Job</button>
-                </AnimatedCard>
-                <AnimatedCard delay={360}>
-                  <h3 style={{ fontWeight: 700, marginBottom: 16, color: '#4ade80' }}>AI Shortlisted Candidates</h3>
-                  {candidates.map((c, i) => (
-                    <div key={c.name} className="fade-up" style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 10, background: '#030f1e', marginBottom: 8, animationDelay: `${400 + i * 80}ms` }}>
-                      <span style={{ fontWeight: 600 }}>{c.name}</span>
-                      <Badge color={c.score >= 90 ? 'green' : 'blue'}>{c.score}%</Badge>
-                    </div>
-                  ))}
-                </AnimatedCard>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      {page === 'recruiter' && role === 'recruiter' && <RecruiterDashboard user={user} sectors={SECTORS.slice(1)} pushToast={pushToast} onChanged={refresh} goTo={setPage} />}
 
       {/* ── ADMIN ── */}
-      {page === 'admin' && (
-        <section style={{ maxWidth: 1100, margin: '0 auto', padding: '40px 24px' }}>
-          <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, marginBottom: 28 }}>🛡 Admin Panel</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 14, marginBottom: 20 }}>
-            {[{ v: users.toLocaleString(), l: 'Users', c: '#6366f1' }, { v: revenue, l: 'Revenue', c: '#4ade80' }, { v: postedJobs.length, l: 'Recruiters', c: '#38bdf8' }, { v: 2, l: 'Fraud Alerts', c: '#ef4444' }].map((s, i) => (
-              <AnimatedCard key={s.l} delay={i * 70} style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: s.c }}>{s.v}</div>
-                <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>{s.l}</div>
-              </AnimatedCard>
-            ))}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
-            <AnimatedCard delay={280}>
-              <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Pending Recruiter Approvals</h3>
-              {pendingRecruiters.map((r, i) => (
-                <div key={r} className="fade-up" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderRadius: 10, background: '#030f1e', marginBottom: 8, animationDelay: `${300 + i * 80}ms` }}>
-                  <span style={{ fontSize: 14 }}>{r}</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button style={{ background: '#14532d', border: 'none', color: '#4ade80', padding: '5px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer', fontWeight: 600 }}>Approve</button>
-                    <button style={{ background: '#450a0a', border: 'none', color: '#f87171', padding: '5px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer', fontWeight: 600 }}>Reject</button>
-                  </div>
-                </div>
-              ))}
-            </AnimatedCard>
-            <AnimatedCard delay={360}>
-              <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Platform Controls</h3>
-              {[{ label: 'Manage Plans', color: '#6366f1', action: () => setPage('pricing') }, { label: 'View Payments', color: '#a78bfa', action: () => setPage('payment') }, { label: 'Ban Fraud Accounts', color: '#ef4444', action: () => pushToast('🛡', 'Action logged', '2 accounts flagged for review') }].map((btn, i) => (
-                <button key={btn.label} onClick={btn.action} className="fade-up" style={{
-                  width: '100%', padding: '12px 0', borderRadius: 12, marginBottom: 10,
-                  background: `${btn.color}22`, border: `1.5px solid ${btn.color}44`,
-                  color: btn.color, fontWeight: 600, fontSize: 14, cursor: 'pointer',
-                  transition: 'background .15s',
-                  animationDelay: `${400 + i * 80}ms`,
-                }}>{btn.label}</button>
-              ))}
-            </AnimatedCard>
-          </div>
+      {page === 'admin' && role === 'admin' && <AdminDashboard pushToast={pushToast} onChanged={refresh} />}
+
+      {!allowed.includes(page) && (
+        <section style={{ maxWidth: 600, margin: '0 auto', padding: '60px 24px' }}>
+          <AnimatedCard style={{ textAlign: 'center', padding: 48 }}>
+            <div style={{ fontSize: 44, marginBottom: 12 }}>🔒</div>
+            <h3 style={{ fontWeight: 700, fontSize: 22, marginBottom: 16 }}>{user ? 'This page is not part of your account' : 'Sign in to open this page'}</h3>
+            <button type="button" className="btn-primary gp-btn" onClick={() => (user ? setPage('home') : setShowLogin(true))}>{user ? 'Go home' : 'Login'}</button>
+          </AnimatedCard>
         </section>
       )}
 
@@ -1973,28 +1832,11 @@ export default function GlobalPortV2() {
       <AIChatAssistant />
 
       {/* ── LOGIN MODAL ── */}
-      {showLogin && (
-        <div
-          className="fade-up"
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 24 }}
-          onClick={e => { if (e.target === e.currentTarget) setShowLogin(false); }}
-        >
-          <div className="pop-in" style={{ ...card, width: '100%', maxWidth: 400, boxShadow: '0 32px 80px rgba(0,0,0,.6)' }}>
-            <h2 style={{ fontWeight: 800, fontSize: 24, marginBottom: 6 }}>Welcome back</h2>
-            <p style={{ color: '#64748b', marginBottom: 24, fontSize: 14 }}>Sign in to your GlobalPort account</p>
-            <input placeholder="Email address" className="input-field" style={{ marginBottom: 12 }} />
-            <input placeholder="Password" type="password" className="input-field" style={{ marginBottom: 20 }} />
-            <button
-              onClick={() => { setUser({ name: 'User' }); setShowLogin(false); pushToast('👋', 'Welcome back!', 'You are now signed in'); }}
-              className="btn-primary"
-              style={{ width: '100%', padding: '14px 0', borderRadius: 14, fontSize: 15, fontWeight: 700, marginBottom: 12 }}
-            >
-              Continue →
-            </button>
-            <button onClick={() => setShowLogin(false)} className="btn-ghost" style={{ width: '100%', padding: '12px 0', borderRadius: 14, fontSize: 14 }}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {showLogin && <AuthModal onClose={() => setShowLogin(false)} onDone={(u, mode) => {
+        setUser(u); setShowLogin(false);
+        setPage(u.role === 'admin' ? 'admin' : u.role === 'recruiter' ? (mode === 'register' ? 'profile' : 'recruiter') : mode === 'register' ? 'profile' : 'dashboard');
+        pushToast('👋', mode === 'login' ? 'Welcome back!' : 'Account created', u.name);
+      }} />}
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AnimatedCard, Badge, ProgressBar } from './shared.jsx';
-import { saveFile, loadFile, deleteFile } from '../lib/fileStore.js';
+import { Suggest, ChipInput } from './Suggest.jsx';
+import { VERIFY_BADGE } from '../lib/status.js';
+import { api } from '../lib/api.js';
+import { SKILL_OPTIONS, CERT_OPTIONS, DEGREES } from '../lib/suggestions.js';
 import { readResume } from '../lib/resumeText.js';
 import { completion } from '../lib/profile.js';
 
@@ -14,11 +17,11 @@ function Text({ label, value, onChange, area, ...rest }) {
 }
 
 /* Email verification. Demo only: a real app must create and send the code on a server. */
-function EmailField({ profile, update, pushToast }) {
+function EmailField({ profile, update, pushToast, locked }) {
   const [sent, setSent] = useState(null);
   const [entry, setEntry] = useState('');
   const [error, setError] = useState('');
-  const email = profile.email || '';
+  const email = locked || profile.email || '';
   const verified = email && profile.verifiedEmail === email;
 
   const send = () => {
@@ -37,9 +40,9 @@ function EmailField({ profile, update, pushToast }) {
 
   return (
     <div>
-      <Text label="Email" type="email" value={email} onChange={v => { update({ email: v }); setSent(null); setError(''); }} />
+      <Text label="Email" type="email" value={email} readOnly={Boolean(locked)} onChange={v => { update({ email: v }); setSent(null); setError(''); }} />
       <div style={{ marginTop: 8 }}>
-        {verified ? <Badge color="green">✓ Verified</Badge>
+        {!api.demo ? null : verified ? <Badge color="green">✓ Verified</Badge>
           : <button type="button" className="btn-ghost gp-btn" onClick={send}>{sent ? 'Resend OTP' : 'Send OTP'}</button>}
       </div>
       {sent && !verified && (
@@ -61,7 +64,7 @@ function Attachment({ file, accept, label, onPick, image }) {
   useEffect(() => {
     let made = '';
     let live = true;
-    if (file) loadFile(file.id).then(f => { if (f && live) { made = URL.createObjectURL(f); setUrl(made); } });
+    if (file) api.loadFile(file.id).then(f => { if (f && live) { made = URL.createObjectURL(f); setUrl(made); } });
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
   }, [file]);
 
@@ -80,9 +83,9 @@ function Attachment({ file, accept, label, onPick, image }) {
 /* A repeatable section: education, experience, certificates, projects. */
 function Section({ title, addLabel, items, onChange, emptyText, extra, hidden, delay, children }) {
   const patch = (id, part) => onChange(list => list.map(x => (x.id === id ? { ...x, ...part } : x)));
-  const remove = (item) => { if (item.file) deleteFile(item.file.id); onChange(list => list.filter(x => x.id !== item.id)); };
+  const remove = (item) => { if (item.file) api.deleteFile(item.file.id); onChange(list => list.filter(x => x.id !== item.id)); };
   return (
-    <AnimatedCard className="gp-tilt" delay={delay}>
+    <AnimatedCard delay={delay}>
       <div className="gp-head">
         <h3>{title}</h3>
         <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
@@ -102,41 +105,46 @@ function Section({ title, addLabel, items, onChange, emptyText, extra, hidden, d
 }
 
 function Skills({ skills, onChange }) {
-  const [text, setText] = useState('');
-  const add = (e) => {
-    e.preventDefault();
-    const value = text.trim();
-    if (value && !skills.some(s => s.toLowerCase() === value.toLowerCase())) onChange([...skills, value]);
-    setText('');
-  };
   return (
-    <AnimatedCard className="gp-tilt" delay={160}>
+    <AnimatedCard delay={160}>
       <div className="gp-head"><h3>🛠 Skills</h3></div>
-      <form onSubmit={add} style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        <input className="input-field" value={text} onChange={e => setText(e.target.value)} placeholder="Type a skill and press Enter" aria-label="Add a skill" />
-        <button className="btn-primary gp-btn" type="submit">Add</button>
-      </form>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {skills.map(s => <button type="button" className="gp-chip" key={s} aria-label={`Remove ${s}`} onClick={() => onChange(skills.filter(x => x !== s))}>{s} ✕</button>)}
-      </div>
+      <ChipInput items={skills} onChange={onChange} options={SKILL_OPTIONS} placeholder="Type a skill and press Enter" label="Add a skill" />
     </AnimatedCard>
   );
 }
 
-export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
+export function ProfilePage({ profile, setProfile, user, onUser, pushToast, goToScore }) {
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
   const [error, setError] = useState('');
-  const recruiter = profile.role === 'recruiter';
+  const recruiter = (user?.role || profile.role) === 'recruiter';
+  const status = user?.verification?.status || 'NONE';
+  const emailOk = !api.demo || (user && profile.verifiedEmail === user.email);
   const update = part => setProfile(p => ({ ...p, ...part }));
   const list = key => next => setProfile(p => ({ ...p, [key]: typeof next === 'function' ? next(p[key]) : next }));
 
   const attach = async (key, id, file) => {
     if (file.size > 5 * 1024 * 1024) return pushToast('⚠️', 'File too large', 'The limit is 5 MB');
     const old = profile[key].find(x => x.id === id)?.file;
-    const meta = await saveFile(file);
-    if (old) deleteFile(old.id);
+    const meta = await api.saveFile(file);
+    if (old) api.deleteFile(old.id);
     list(key)(items => items.map(x => (x.id === id ? { ...x, file: meta } : x)));
+  };
+
+  const takeProof = async (key, file) => {
+    if (file.size > 5 * 1024 * 1024) return pushToast('⚠️', 'File too large', 'The limit is 5 MB');
+    const meta = await api.saveFile(file);
+    const text = key === 'offerLetter' ? await readResume(file).catch(() => '') : '';
+    update({ [key]: meta, ...(key === 'offerLetter' ? { offerText: text.slice(0, 5000) } : {}) });
+  };
+
+  const submitVerification = async () => {
+    const pick = ({ company, hrId, designation, website, idCard, offerLetter, offerText }) => ({ company, hrId, designation, website, idCard, offerLetter, offerText });
+    try {
+      await api.saveProfile(profile);
+      onUser(await api.submitVerification(pick(profile)));
+      pushToast('🛡', 'Submitted', 'The admin will review your details');
+    } catch (e) { pushToast('⚠️', 'Not submitted', e.message); }
   };
 
   const takeResume = async (file) => {
@@ -146,7 +154,9 @@ export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
       if (file.size > 5 * 1024 * 1024) throw new Error('The limit is 5 MB');
       const text = (await readResume(file)).trim();
       if (text.length < 50) throw new Error('No readable text. Scanned PDFs are not supported');
-      update({ resume: { name: file.name, text } });
+      const meta = await api.saveFile(file);
+      if (profile.resume?.file) api.deleteFile(profile.resume.file.id);
+      update({ resume: { name: file.name, text, file: meta } });
       pushToast('📄', 'Resume uploaded', file.name);
     } catch (e) {
       setError(`Could not read ${file.name}. ${e.message}. Use PDF, DOCX or TXT.`);
@@ -157,13 +167,13 @@ export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
     <section style={{ maxWidth: 900, margin: '0 auto', padding: '40px 24px' }}>
       <div className="gp-head" style={{ marginBottom: 8 }}>
         <h2 className="fade-up" style={{ fontSize: 32, fontWeight: 800, margin: 0 }}>👤 {recruiter ? 'Recruiter' : 'Career'} Profile</h2>
-        <div className="gp-segment" role="group" aria-label="Profile type">
+        {!user && <div className="gp-segment" role="group" aria-label="Profile type">
           {['candidate', 'recruiter'].map(r => (
             <button type="button" key={r} aria-pressed={(profile.role || 'candidate') === r} onClick={() => update({ role: r })}>{r === 'candidate' ? '🎓 Candidate' : '🏢 Recruiter'}</button>
           ))}
-        </div>
+        </div>}
       </div>
-      <p className="gp-muted" style={{ marginBottom: 20 }}>Saved automatically in this browser.</p>
+      <p className="gp-muted" style={{ marginBottom: 20 }}>{api.demo ? 'Saved automatically in this browser.' : user ? 'Saved to your account.' : 'Sign in to save your profile to your account.'}</p>
 
       <div style={{ display: 'grid', gap: 18 }}>
         <AnimatedCard>
@@ -175,29 +185,32 @@ export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
           <div className="gp-grid">
             <Text label="Full name" value={profile.name} onChange={v => update({ name: v })} autoComplete="name" />
             <Text label="Phone number" type="tel" value={profile.phone} onChange={v => update({ phone: v.replace(/[^\d+ -]/g, '') })} autoComplete="tel" />
-            <EmailField profile={profile} update={update} pushToast={pushToast} />
+            <EmailField profile={profile} update={update} pushToast={pushToast} locked={user?.email} />
             <Text label="Location" value={profile.location} onChange={v => update({ location: v })} />
           </div>
         </AnimatedCard>
 
         {recruiter && (
-          <AnimatedCard className="gp-tilt" delay={90}>
+          <AnimatedCard delay={90}>
             <div className="gp-head">
               <h3>🛡 Recruiter verification</h3>
-              <Badge color={profile.verification === 'pending' ? 'amber' : 'slate'}>{profile.verification === 'pending' ? 'Pending verification' : 'Not verified'}</Badge>
+              <Badge color={VERIFY_BADGE[status][1]}>{VERIFY_BADGE[status][0]}</Badge>
             </div>
+            {user?.verification?.note && status !== 'APPROVED' && <p style={{ color: '#fbbf24', fontSize: 14, marginBottom: 12 }}>Admin message: {user.verification.note}</p>}
             <div className="gp-grid">
-              <Text label="Company name" value={profile.company} onChange={v => update({ company: v, verification: '' })} />
-              <Text label="HR ID" value={profile.hrId} onChange={v => update({ hrId: v, verification: '' })} />
-              <Text label="Designation" value={profile.designation} onChange={v => update({ designation: v })} />
+              <Text label="Company name" value={profile.company} onChange={v => update({ company: v })} />
+              <Text label="HR ID" value={profile.hrId} onChange={v => update({ hrId: v })} />
+              <Text label="Designation" value={profile.designation} onChange={v => update({ designation: v })} placeholder="HR Manager" />
               <Text label="Company website" type="url" value={profile.website} onChange={v => update({ website: v })} placeholder="https://" />
             </div>
-            <button type="button" className="btn-primary gp-btn" style={{ marginTop: 16 }}
-              disabled={!(profile.company && profile.hrId && profile.email && profile.verifiedEmail === profile.email) || profile.verification === 'pending'}
-              onClick={() => { update({ verification: 'pending' }); pushToast('🛡', 'Submitted', 'Your HR ID is waiting for review'); }}>
-              Submit for verification
+            <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+              <Attachment file={profile.idCard} image label="Upload company ID card photo" accept="image/*" onPick={f => takeProof('idCard', f)} />
+              <Attachment file={profile.offerLetter} label="Upload offer letter (HR position)" accept=".pdf,.docx,.txt,image/*" onPick={f => takeProof('offerLetter', f)} />
+            </div>
+            <button type="button" className="btn-primary gp-btn" style={{ marginTop: 16 }} disabled={!(user && profile.company && profile.hrId && emailOk)} onClick={submitVerification}>
+              {status === 'NONE' ? 'Submit for verification' : 'Submit again'}
             </button>
-            <p className="gp-muted" style={{ marginTop: 8 }}>Needs a company name, HR ID and verified email.</p>
+            <p className="gp-muted" style={{ marginTop: 8 }}>{!user ? 'Sign in as a recruiter first.' : `Needs a company name and HR ID${api.demo ? ', and a verified email' : ''}. Changing details after approval needs a new review.`}</p>
           </AnimatedCard>
         )}
 
@@ -220,7 +233,8 @@ export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
         <Section title="🎓 Education" addLabel="Add education" items={profile.education} onChange={list('education')} emptyText="Add your degree or school." delay={200}>
           {(x, set) => (
             <div className="gp-grid">
-              <Text label="Degree or course" value={x.degree} onChange={v => set({ degree: v })} />
+              <label className="gp-label">Degree<Suggest value={x.degree} onChange={v => set({ degree: v })} options={Object.keys(DEGREES)} placeholder="B.E., B.Sc, MBA…" /></label>
+              <label className="gp-label">Field of study<Suggest value={x.field} onChange={v => set({ field: v })} options={DEGREES[x.degree] || [...new Set(Object.values(DEGREES).flat())]} placeholder="Computer Science…" /></label>
               <Text label="College or school" value={x.school} onChange={v => set({ school: v })} />
               <Text label="Year of passing" value={x.year} inputMode="numeric" maxLength={4} onChange={v => set({ year: v.replace(/\D/g, '') })} />
               <Text label="CGPA (out of 10)" type="number" min="0" max="10" step="0.01" value={x.cgpa} onChange={v => set({ cgpa: v === '' ? '' : String(Math.min(10, Math.max(0, Number(v)))) })} />
@@ -256,7 +270,7 @@ export function ProfilePage({ profile, setProfile, pushToast, goToScore }) {
           {(x, set) => (
             <>
               <div className="gp-grid">
-                <Text label="Certificate name" value={x.title} onChange={v => set({ title: v })} />
+                <label className="gp-label">Certificate name<Suggest value={x.title} onChange={v => set({ title: v })} options={CERT_OPTIONS} placeholder="AWS, Oracle, NPTEL…" /></label>
                 <Text label="Issued by" value={x.issuer} onChange={v => set({ issuer: v })} />
                 <Text label="Year" value={x.year} inputMode="numeric" maxLength={4} onChange={v => set({ year: v.replace(/\D/g, '') })} />
               </div>
