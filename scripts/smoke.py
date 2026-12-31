@@ -20,9 +20,12 @@ def call(path, method="GET", body=None, token=None, data=None, ctype="applicatio
     try: return json.loads(raw)
     except ValueError: return raw.decode(errors="replace")
 
+# Wait for the server to start and finish loading the demo data.
 for _ in range(60):
-    try: urllib.request.urlopen(BASE + "/api/public"); break
-    except Exception: time.sleep(2)
+    try:
+        if len(json.load(urllib.request.urlopen(BASE + "/api/public"))["jobs"]) >= 400: break
+    except Exception: pass
+    time.sleep(2)
 
 page = call("/")
 assert 'id="root"' in page, "website is not served"

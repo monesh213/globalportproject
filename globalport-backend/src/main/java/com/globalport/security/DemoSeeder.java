@@ -18,7 +18,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.globalport.service.PublicService;
 
 /**
  * Demo data: six made-up companies, one approved HR account each, and 400 IT jobs.
@@ -32,24 +33,33 @@ public class DemoSeeder implements ApplicationRunner {
     private final PasswordEncoder encoder;
     private final ObjectMapper json;
     private final String password;
+    private final TransactionTemplate transaction;
+    private final PublicService publicService;
 
     public DemoSeeder(UserRepository users, JobRepository jobs, PasswordEncoder encoder, ObjectMapper json,
-            @Value("${app.seed.password}") String password) {
+            @Value("${app.seed.password}") String password, TransactionTemplate transaction, PublicService publicService) {
         this.users = users;
         this.jobs = jobs;
         this.encoder = encoder;
         this.json = json;
         this.password = password;
+        this.transaction = transaction;
+        this.publicService = publicService;
     }
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) throws IOException {
         if (password.length() < 8) throw new IllegalStateException("SEED_DEMO_PASSWORD needs 8 characters or more");
         JsonNode data;
         try (InputStream in = new ClassPathResource("demo-data.json").getInputStream()) {
             data = json.readTree(in);
         }
+        transaction.executeWithoutResult(status -> save(data));
+        // The site is already answering requests: drop a job list cached while we were still saving.
+        publicService.changed();
+    }
+
+    private void save(JsonNode data) {
         Map<String, AppUser> created = new HashMap<>();
         for (JsonNode hr : data.path("recruiters")) {
             String email = hr.path("email").asText();
